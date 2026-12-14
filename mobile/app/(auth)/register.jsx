@@ -12,10 +12,13 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Card, YStack } from 'tamagui';
 import { useAuth } from '../../src/hooks/useAuth';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import { useResponsive } from '../../src/hooks/useResponsive';
+import Button from '../../src/components/common/Button';
 
 /**
  * RegisterScreen (Mobile)
@@ -24,6 +27,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const RegisterScreen = () => {
   const router = useRouter();
+  const { isWideLayout, formMaxWidth } = useResponsive();
   const { register, sendOtp, verify, checkPhone, loading, error: authError, clearError } = useAuth();
   const COOLDOWN_MS = 2 * 60 * 1000;
 
@@ -40,6 +44,7 @@ const RegisterScreen = () => {
   const [otpCode, setOtpCode] = useState('');
   const [verificationSent, setVerificationSent] = useState(false);
   const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   const [localError, setLocalError] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -113,6 +118,7 @@ const RegisterScreen = () => {
   const isPasswordValid = Object.values(passwordChecks).every(Boolean);
 
   const handleSendOtp = async () => {
+    if (isSendingOtp || loading) return;
     setLocalError('');
     const email = formData.email.trim().toLowerCase();
 
@@ -126,30 +132,54 @@ const RegisterScreen = () => {
       return;
     }
 
+    setIsSendingOtp(true);
     try {
       await sendOtp(email, 'REGISTRATION');
       await applyCooldown(email);
       setVerificationSent(true);
       Alert.alert('Thông báo', `Mã OTP đã được gửi đến ${email}`);
     } catch (err) {
-      setLocalError(err?.response?.data?.message || 'Không thể gửi mã OTP');
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'Không thể gửi mã OTP';
+      setLocalError(msg);
+    } finally {
+      setIsSendingOtp(false);
     }
   };
 
   const handleVerifyOtp = async () => {
     setLocalError('');
-    if (!otpCode.trim()) {
+    const cleanOtp = otpCode.replace(/\D/g, '').trim();
+    if (!cleanOtp) {
       setLocalError('Vui lòng nhập mã OTP');
       return;
     }
+    if (cleanOtp.length !== 6) {
+      setLocalError('Mã OTP phải gồm đúng 6 chữ số');
+      return;
+    }
 
+    const email = formData.email.trim().toLowerCase();
     try {
-      await verify(formData.email.trim().toLowerCase(), otpCode.trim(), 'REGISTRATION').unwrap();
-      setVerifiedEmail(formData.email.trim().toLowerCase());
+      await verify(email, cleanOtp, 'REGISTRATION').unwrap();
+      setVerifiedEmail(email);
       setStep('register');
     } catch (err) {
-      setLocalError(typeof err === 'string' ? err : (err?.response?.data?.message || 'Mã OTP không chính xác'));
+      const msg =
+        typeof err === 'string'
+          ? err
+          : (err?.response?.data?.message || err?.message || 'Mã OTP không chính xác hoặc đã hết hạn');
+      setLocalError(msg);
     }
+  };
+
+  const handleChangeEmail = () => {
+    setVerificationSent(false);
+    setOtpCode('');
+    setLocalError('');
   };
 
   const validatePhone = async (phone) => {
@@ -200,13 +230,20 @@ const RegisterScreen = () => {
       await register({
         ...formData,
         email: verifiedEmail,
+        phoneNumber: formData.phoneNumber.trim(),
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
       }).unwrap();
 
       Alert.alert('Thành công', 'Tài khoản của bạn đã được tạo thành công!', [
-        { text: 'Đăng nhập ngay', onPress: () => router.replace('/login') }
+        { text: 'Đăng nhập ngay', onPress: () => router.replace('/(auth)/login') }
       ]);
     } catch (err) {
-      setLocalError(typeof err === 'string' ? err : (err?.response?.data?.message || 'Đăng ký thất bại'));
+      setLocalError(
+        typeof err === 'string'
+          ? err
+          : (err?.response?.data?.message || err?.message || 'Đăng ký thất bại')
+      );
     }
   };
 
@@ -224,10 +261,11 @@ const RegisterScreen = () => {
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView 
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, isWideLayout && { paddingHorizontal: 36 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <YStack width="100%" maxWidth={isWideLayout ? 500 : formMaxWidth} alignSelf="center">
           <View style={styles.header}>
             <Text style={styles.title}>Đăng Ký</Text>
             <Text style={styles.subtitle}>
@@ -236,7 +274,7 @@ const RegisterScreen = () => {
           </View>
 
           {step === 'verify-email' ? (
-            <View style={styles.form}>
+            <Card bordered backgroundColor="rgba(255, 255, 255, 0.02)" borderColor="rgba(255, 255, 255, 0.06)" borderRadius={32} padding={24} gap={16}>
               <View style={[
                 styles.inputWrapper,
                 focusedInput === 'email' ? styles.inputActiveBorder : null
@@ -274,10 +312,10 @@ const RegisterScreen = () => {
                   />
                   <TextInput
                     style={styles.input}
-                    placeholder="Nhập mã OTP"
+                    placeholder="Nhập mã OTP (6 chữ số)"
                     placeholderTextColor="#475569"
                     value={otpCode}
-                    onChangeText={setOtpCode}
+                    onChangeText={(text) => setOtpCode(text.replace(/\D/g, ''))}
                     keyboardType="number-pad"
                     maxLength={6}
                     onFocus={() => setFocusedInput('otp')}
@@ -293,36 +331,45 @@ const RegisterScreen = () => {
                 </View>
               ) : null}
 
-              <TouchableOpacity
-                style={[styles.primaryButton, (loading || (step === 'verify-email' && isCooldownActive && !verificationSent)) && { opacity: 0.7 }]}
+              <Button
+                title={
+                  verificationSent
+                    ? 'XÁC THỰC OTP'
+                    : (isCooldownActive ? `THỬ LẠI SAU ${formatCooldown(cooldownRemainingSeconds)}` : 'GỬI MÃ XÁC THỰC')
+                }
                 onPress={verificationSent ? handleVerifyOtp : handleSendOtp}
-                disabled={loading || (step === 'verify-email' && isCooldownActive && !verificationSent)}
-                activeOpacity={0.8}
-              >
-                {loading ? <ActivityIndicator color="#fff" /> : (
-                  <Text style={styles.buttonText}>
-                    {verificationSent 
-                      ? 'XÁC THỰC OTP' 
-                      : (isCooldownActive ? `THỬ LẠI SAU ${formatCooldown(cooldownRemainingSeconds)}` : 'GỬI MÃ XÁC THỰC')}
-                  </Text>
-                )}
-              </TouchableOpacity>
+                loading={loading || isSendingOtp}
+                disabled={loading || isSendingOtp || (step === 'verify-email' && isCooldownActive && !verificationSent)}
+                fullWidth
+                size="lg"
+              />
 
               {verificationSent && (
-                <TouchableOpacity 
-                  onPress={handleSendOtp} 
-                  style={[styles.resendButton, isCooldownActive && { opacity: 0.5 }]}
-                  disabled={loading || isCooldownActive}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.resendText}>
-                    {isCooldownActive ? `Gửi lại mã sau ${formatCooldown(cooldownRemainingSeconds)}` : 'Gửi lại mã'}
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.otpFooterRow}>
+                  <TouchableOpacity 
+                    onPress={handleSendOtp} 
+                    style={[styles.resendButton, isCooldownActive && { opacity: 0.5 }]}
+                    disabled={loading || isSendingOtp || isCooldownActive}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.resendText}>
+                      {isCooldownActive ? `Gửi lại mã sau ${formatCooldown(cooldownRemainingSeconds)}` : 'Gửi lại mã'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={handleChangeEmail}
+                    style={styles.resendButton}
+                    disabled={loading || isSendingOtp}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.changeEmailText}>Đổi Gmail</Text>
+                  </TouchableOpacity>
+                </View>
               )}
-            </View>
+            </Card>
           ) : (
-            <View style={styles.form}>
+            <Card bordered backgroundColor="rgba(255, 255, 255, 0.02)" borderColor="rgba(255, 255, 255, 0.06)" borderRadius={32} padding={24} gap={16}>
                <View style={styles.row}>
                 <View style={[
                   styles.inputWrapper, 
@@ -450,20 +497,20 @@ const RegisterScreen = () => {
                 </View>
               ) : null}
 
-              <TouchableOpacity 
-                style={styles.primaryButton} 
-                onPress={handleRegister} 
-                disabled={loading}
-                activeOpacity={0.8}
-              >
-                {loading ? <ActivityIndicator color="#0c0714" /> : <Text style={styles.buttonText}>TẠO TÀI KHOẢN</Text>}
-              </TouchableOpacity>
-            </View>
+              <Button
+                title="TẠO TÀI KHOẢN"
+                onPress={handleRegister}
+                loading={loading}
+                fullWidth
+                size="lg"
+              />
+            </Card>
           )}
 
           <TouchableOpacity onPress={() => router.push('/login')} style={styles.footer} activeOpacity={0.7}>
             <Text style={styles.footerText}>Đã có tài khoản? <Text style={styles.linkText}>Đăng nhập</Text></Text>
           </TouchableOpacity>
+          </YStack>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -484,7 +531,7 @@ const Requirement = ({ met, text }) => (
 const styles = StyleSheet.create({
   container: { 
     flex: 1, 
-    backgroundColor: '#0c0714',
+    backgroundColor: '#050507',
     position: 'relative'
   },
   scrollContent: { 
@@ -496,21 +543,21 @@ const styles = StyleSheet.create({
     width: 300, 
     height: 300, 
     borderRadius: 150, 
-    backgroundColor: '#7c3aed', 
+    backgroundColor: '#3B82F6', 
     opacity: 0.12,
     position: 'absolute', 
-    top: -50, 
-    right: -50,
+    top: -60, 
+    right: -60,
   },
   glow2: {
     width: 300, 
     height: 300, 
     borderRadius: 150, 
-    backgroundColor: '#4f46e5', 
-    opacity: 0.1,
+    backgroundColor: '#818CF8', 
+    opacity: 0.08,
     position: 'absolute', 
-    bottom: -50, 
-    left: -50,
+    bottom: -60, 
+    left: -60,
   },
   header: { 
     marginBottom: 24, 
@@ -614,13 +661,24 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1
   },
+  otpFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
   resendButton: { 
     alignItems: 'center', 
-    marginTop: 12 
+    paddingVertical: 6,
   },
   resendText: { 
     color: '#818cf8', 
     fontWeight: '700' 
+  },
+  changeEmailText: {
+    color: '#94a3b8',
+    fontWeight: '600',
   },
   reqContainer: { 
     backgroundColor: 'rgba(22, 15, 38, 0.2)',

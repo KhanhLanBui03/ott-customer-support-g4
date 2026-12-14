@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Keyboard, Platform, Image, ActivityIndicator, Alert, ImageBackground, DeviceEventEmitter } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Keyboard, Platform, Image, ActivityIndicator, Alert, DeviceEventEmitter } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { MaterialIcons, Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useDispatch, useSelector } from 'react-redux';
@@ -85,7 +86,8 @@ const ChatDetailScreen = () => {
   }, [realId, conversationId]);
 
   const wallpaperUrl = conversation?.wallpaperUrl || null;
-  const isLoading = chatState.loading;
+  const isLoading = Boolean(chatState.messagesLoading?.[realId]) || (chatState.loading && messages.length === 0);
+  const hasMoreMessages = chatState.hasMoreMessages?.[realId] !== false;
 
   const myRole = useMemo(() =>
     conversation?.members?.find(m => String(m.userId || m.id) === String(currentUser?.userId || currentUser?.id))?.role || 'MEMBER',
@@ -219,22 +221,6 @@ const ChatDetailScreen = () => {
 
   const isOngoingInChat = lastCallMsg?.status === 'ONGOING' && (conversation?.type === 'GROUP' || (realId && !realId.includes('SINGLE#')));
   const showOngoingBanner = isOngoingInChat && callStatus === 'idle';
-
-  console.log('💎 [ChatDetailScreen] Render values - callStatus:', callStatus, 'isOngoingInChat:', isOngoingInChat, 'showOngoingBanner:', showOngoingBanner);
-
-  useEffect(() => {
-    console.log('[DEBUG-BANNER] ------------------');
-    console.log('[DEBUG-BANNER] conversationId:', conversationId);
-    console.log('[DEBUG-BANNER] realId:', realId);
-    console.log('[DEBUG-BANNER] messages count:', messages?.length);
-    console.log('[DEBUG-BANNER] lastCallMsgRaw:', lastCallMsgRaw);
-    console.log('[DEBUG-BANNER] lastCallMsg:', lastCallMsg);
-    console.log('[DEBUG-BANNER] conversation type:', conversation?.type);
-    console.log('[DEBUG-BANNER] callStatus:', callStatus);
-    console.log('[DEBUG-BANNER] isOngoingInChat:', isOngoingInChat);
-    console.log('[DEBUG-BANNER] showOngoingBanner:', showOngoingBanner);
-    console.log('[DEBUG-BANNER] ------------------');
-  }, [conversationId, realId, messages, lastCallMsgRaw, lastCallMsg, conversation, callStatus, isOngoingInChat, showOngoingBanner]);
 
 
   // Wrap sendReadReceipt - chỉ gửi khi screen đang focused
@@ -453,6 +439,7 @@ const ChatDetailScreen = () => {
   };
 
   const displayName = useMemo(() => {
+    if (isAI) return 'Chat box AI';
     if (conversation?.type === 'GROUP') return conversation.name || 'Nhóm chat';
 
     if (conversation?.type === 'SINGLE' || paramType === 'SINGLE' || (!conversation && paramName)) {
@@ -525,7 +512,7 @@ const ChatDetailScreen = () => {
   const showStrangerBar = useMemo(() => {
     if (isAI) return false;
     if (!conversation || conversation.type !== 'SINGLE') return false;
-    if (conversation.isAI || displayName?.toLowerCase()?.includes('assistant') || displayName?.toLowerCase()?.includes('copilot') || displayName?.toLowerCase()?.includes('shopexpert')) return false;
+    if (conversation.isAI || displayName?.toLowerCase()?.includes('assistant') || displayName?.toLowerCase()?.includes('copilot') || displayName?.toLowerCase()?.includes('shopexpert') || displayName?.toLowerCase()?.includes('chat box ai')) return false;
     // Only show the bar if we have CONFIRMED the friendship status from the backend
     // otherMember must exist and have a friendshipStatus field set by the server
     if (!otherMember) return false;
@@ -620,7 +607,7 @@ const ChatDetailScreen = () => {
         if (result?.messages && result.messages.length > 0) {
           const currentMsgs = messagesRef.current || [];
           const hasNew = result.messages.some(nm => !currentMsgs.some(em => em.messageId === nm.messageId));
-          return hasNew;
+          return hasNew && result.hasMore !== false;
         }
         return false;
       } catch (error) {
@@ -665,19 +652,10 @@ const ChatDetailScreen = () => {
         dispatch(setReplyingTo(message));
         break;
       case 'copy':
-        // Sử dụng Clipboard an toàn
-        try {
-          const { Clipboard } = require('react-native');
-          if (Clipboard && Clipboard.setString) {
-            Clipboard.setString(message.content);
-          } else {
-            const { NativeModules } = require('react-native');
-            if (NativeModules.Clipboard) {
-              NativeModules.Clipboard.setString(message.content);
-            }
-          }
-        } catch (e) {
-          console.log('Clipboard not available');
+        if (message?.content) {
+          Clipboard.setStringAsync(String(message.content)).catch((e) => {
+            console.log('Clipboard not available', e);
+          });
         }
         break;
       case 'delete':
@@ -730,16 +708,13 @@ const ChatDetailScreen = () => {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: keyboardHeight }]}>
-        <View style={[styles.messagesHeader, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
+        <View style={[styles.messagesHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
           <TouchableOpacity
             onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-              } else {
-                router.replace('/(main)');
-              }
+              router.replace('/(main)');
             }}
             style={styles.backButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Ionicons name="chevron-back" size={28} color={colors.primary} />
           </TouchableOpacity>
@@ -757,28 +732,33 @@ const ChatDetailScreen = () => {
           >
             <View style={styles.headerAvatarContainer}>
               {isAI ? (
-                <View style={[styles.headerAvatar, { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.2)' : 'rgba(99, 102, 241, 0.1)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border }]}>
-                  <Ionicons name="sparkles" size={20} color="#6366f1" />
+                <View style={[styles.headerAvatar, { borderRadius: 14, backgroundColor: colors.aiSurface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.aiAccent }]}>
+                  <Ionicons name="sparkles" size={20} color={colors.aiAccent} />
                 </View>
               ) : (
-                <Image source={{ uri: headerAvatarUrl }} style={[styles.headerAvatar, { backgroundColor: colors.surface200 }]} />
+                <Image source={{ uri: headerAvatarUrl }} style={[styles.headerAvatar, { backgroundColor: colors.surface200, borderWidth: 1, borderColor: colors.border }]} />
               )}
-              {(isOnline || isAI) && <View style={[styles.headerOnlineBadge, { borderColor: colors.background }]} />}
+              {(isOnline || isAI) && <View style={[styles.headerOnlineBadge, { backgroundColor: isAI ? colors.aiAccent : colors.online, borderColor: colors.card }]} />}
             </View>
             <View style={styles.headerInfo}>
               <View style={styles.nameRow}>
                 <Text style={[styles.headerTitle, { color: colors.foreground }]} numberOfLines={1}>{displayName}</Text>
+                {isAI && (
+                  <View style={[styles.miniTag, { backgroundColor: colors.aiSurface, borderColor: colors.aiBorder }]}>
+                    <Text style={[styles.miniTagText, { color: colors.aiAccent }]}>AI ENGINE</Text>
+                  </View>
+                )}
                 {conversation?.type === 'SINGLE' && !isAI && otherMember?.friendshipStatus && (
                   <View style={[
                     styles.miniTag,
                     friendshipStatus === 'ACCEPTED'
-                      ? [styles.friendMiniTag, isDark && { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.3)' }]
+                      ? [styles.friendMiniTag, isDark && { backgroundColor: 'rgba(59, 130, 246, 0.16)', borderColor: 'rgba(59, 130, 246, 0.38)' }]
                       : [styles.strangerMiniTag, isDark && { backgroundColor: colors.surface200, borderColor: colors.border }]
                   ]}>
                     <Text style={[
                       styles.miniTagText,
                       friendshipStatus === 'ACCEPTED'
-                        ? [styles.friendMiniTagText, isDark && { color: '#10b981' }]
+                        ? [styles.friendMiniTagText, isDark && { color: colors.primaryBright }]
                         : [styles.strangerMiniTagText, isDark && { color: colors.textSubtle }]
                     ]}>
                       {friendshipStatus === 'ACCEPTED' ? t('chat.friend').toUpperCase() : t('chat.stranger_bar.title').toUpperCase()}
@@ -995,26 +975,24 @@ const ChatDetailScreen = () => {
           </View>
         )}
         <View style={[styles.chatArea, { backgroundColor: colors.background }]}>
-          {isLoading && messages.length === 0 ? (
-            <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
-              <ActivityIndicator size="large" color={colors.primary} />
-            </View>
-
-          ) : wallpaperUrl ? (
+          {wallpaperUrl ? (
             <View style={{ flex: 1, backgroundColor: '#000' }}>
-              <ImageBackground
-                source={{ uri: wallpaperUrl }}
-                style={styles.wallpaperBackground}
-                imageStyle={styles.wallpaperImage}
-                blurRadius={10}
-              >
+              <View style={styles.wallpaperBackground}>
+                <Image
+                  source={{ uri: wallpaperUrl }}
+                  style={[StyleSheet.absoluteFill, styles.wallpaperImage]}
+                  blurRadius={10}
+                />
                 <MessageList
                   ref={flatListRef}
                   messages={messages}
                   conversationId={realId}
                   currentUserId={currentUser?.userId || currentUser?.id}
                   onlineUsers={onlineUsers}
+                  members={conversation?.members || []}
                   typingUsers={chatState.typingUsers?.[realId] || []}
+                  isLoading={isLoading}
+                  hasMoreProp={hasMoreMessages}
                   sendReadReceipt={guardedSendReadReceipt}
                   onPressMessage={handlePressMessage}
                   onLoadMore={handleLoadMore}
@@ -1027,7 +1005,7 @@ const ChatDetailScreen = () => {
                   translationLoading={translationLoading}
                   onTranslate={handleTranslate}
                 />
-              </ImageBackground>
+              </View>
             </View>
           ) : (
             <MessageList
@@ -1038,7 +1016,8 @@ const ChatDetailScreen = () => {
               onlineUsers={onlineUsers}
               members={conversation?.members || []}
               typingUsers={chatState.typingUsers?.[realId] || []}
-
+              isLoading={isLoading}
+              hasMoreProp={hasMoreMessages}
               sendReadReceipt={guardedSendReadReceipt}
               onPressMessage={handlePressMessage}
               onLoadMore={handleLoadMore}

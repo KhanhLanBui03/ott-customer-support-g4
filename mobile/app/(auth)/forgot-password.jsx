@@ -12,10 +12,13 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Card, YStack } from 'tamagui';
 import { useAuth } from '../../src/hooks/useAuth';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import { useResponsive } from '../../src/hooks/useResponsive';
+import Button from '../../src/components/common/Button';
 
 /**
  * ForgotPasswordScreen (Mobile)
@@ -24,6 +27,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const ForgotPasswordScreen = () => {
   const router = useRouter();
+  const { isWideLayout, formMaxWidth } = useResponsive();
   const { forgotPassword, resetPassword, sendOtp, loading, clearError } = useAuth();
   const COOLDOWN_MS = 2 * 60 * 1000;
 
@@ -223,10 +227,11 @@ const ForgotPasswordScreen = () => {
         style={{ flex: 1 }}
       >
         <ScrollView 
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, isWideLayout && { paddingHorizontal: 36 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <YStack width="100%" maxWidth={isWideLayout ? 500 : formMaxWidth} alignSelf="center">
           <TouchableOpacity onPress={handleBack} style={styles.backButton} activeOpacity={0.7}>
             <MaterialCommunityIcons name="arrow-left" size={24} color="#ffffff" />
           </TouchableOpacity>
@@ -240,7 +245,7 @@ const ForgotPasswordScreen = () => {
             </Text>
           </View>
 
-          <View style={styles.form}>
+          <Card bordered backgroundColor="rgba(255, 255, 255, 0.02)" borderColor="rgba(255, 255, 255, 0.06)" borderRadius={32} padding={24} gap={18}>
             {/* Email Input */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Gmail</Text>
@@ -378,22 +383,18 @@ const ForgotPasswordScreen = () => {
               </View>
             ) : null}
 
-            <TouchableOpacity
-              style={[styles.primaryButton, (loading || (step === 'request' && isCooldownActive)) && styles.disabledButton]}
+            <Button
+              title={
+                step === 'request'
+                  ? (isCooldownActive ? `THỬ LẠI SAU ${formatCooldown(cooldownRemainingSeconds)}` : 'GỬI MÃ OTP')
+                  : 'ĐẶT LẠI MẬT KHẨU'
+              }
               onPress={step === 'request' ? handleRequestOtp : handleResetPassword}
+              loading={loading}
               disabled={loading || (step === 'request' && isCooldownActive)}
-              activeOpacity={0.8}
-            >
-              {loading ? (
-                <ActivityIndicator color="#0c0714" />
-              ) : (
-                <Text style={styles.buttonText}>
-                  {step === 'request' 
-                    ? (isCooldownActive ? `THỬ LẠI SAU ${formatCooldown(cooldownRemainingSeconds)}` : 'GỬI MÃ OTP')
-                    : 'ĐẶT LẠI MẬT KHẨU'}
-                </Text>
-              )}
-            </TouchableOpacity>
+              fullWidth
+              size="lg"
+            />
 
             {step === 'reset' && (
               <TouchableOpacity 
@@ -407,7 +408,8 @@ const ForgotPasswordScreen = () => {
                 </Text>
               </TouchableOpacity>
             )}
-          </View>
+          </Card>
+          </YStack>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -417,7 +419,7 @@ const ForgotPasswordScreen = () => {
 const styles = StyleSheet.create({
   container: { 
     flex: 1, 
-    backgroundColor: '#0c0714',
+    backgroundColor: '#050507',
     position: 'relative'
   },
   scrollContent: { 
@@ -429,9 +431,9 @@ const styles = StyleSheet.create({
     width: 44, 
     height: 44, 
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: '#101013',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#2E2C2E',
     justifyContent: 'center', 
     alignItems: 'center',
     marginBottom: 20 
@@ -440,21 +442,21 @@ const styles = StyleSheet.create({
     width: 300, 
     height: 300, 
     borderRadius: 150, 
-    backgroundColor: '#7c3aed', 
+    backgroundColor: '#3B82F6', 
     opacity: 0.12,
     position: 'absolute', 
-    top: -50, 
-    right: -50,
+    top: -60, 
+    right: -60,
   },
   glow2: {
     width: 300, 
     height: 300, 
     borderRadius: 150, 
-    backgroundColor: '#4f46e5', 
-    opacity: 0.1,
+    backgroundColor: '#818CF8', 
+    opacity: 0.08,
     position: 'absolute', 
-    bottom: -50, 
-    left: -50,
+    bottom: -60, 
+    left: -60,
   },
   header: { 
     marginBottom: 24,

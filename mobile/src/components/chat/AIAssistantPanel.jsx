@@ -13,11 +13,14 @@ import {
 } from 'react-native';
 import { MaterialIcons, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { Card, Spinner, Text as TText, XStack, YStack } from 'tamagui';
 import { useTheme } from '../../context/ThemeContext';
+import { useResponsive } from '../../hooks/useResponsive';
 import { chatApi } from '../../api/chatApi';
 
 const AIAssistantPanel = ({ conversationId }) => {
   const { colors, isDark } = useTheme();
+  const { isWideLayout, modalMaxWidth } = useResponsive();
   
   // Logic states
   const [loading, setLoading] = useState(false);
@@ -184,27 +187,46 @@ const AIAssistantPanel = ({ conversationId }) => {
     });
   };
 
-  const ActionCard = ({ icon, label, bgColor }) => (
-    <TouchableOpacity 
-      activeOpacity={0.7}
-      style={[
-        styles.actionCard, 
-        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : colors.surface100 }
-      ]}
+  const MONO_FONT = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
+
+  const ActionCard = ({ code, icon, label, bgColor, accentColor }) => (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      style={{ width: isWideLayout ? '23.5%' : '48%', marginBottom: 12 }}
       onPress={() => {
-        let actionMap = {
+        const actionMap = {
           'TÓM TẮT': 'summary',
           'THỐNG KÊ': 'stats',
           'LỊCH HẸN': 'tasks',
-          'BIÊN BẢN': 'announcement'
+          'BIÊN BẢN': 'announcement',
         };
         handleAction(actionMap[label]);
       }}
     >
-      <View style={[styles.actionIconContainer, { backgroundColor: bgColor }]}>
-        {icon}
-      </View>
-      <Text style={[styles.actionLabel, { color: colors.textSubtle }]}>{label}</Text>
+      <Card
+        backgroundColor={isDark ? '#101013' : colors.surface100}
+        borderWidth={1}
+        borderColor={colors.border}
+        borderRadius={16}
+        width="100%"
+        paddingVertical={14}
+        paddingHorizontal={12}
+        alignItems="flex-start"
+        justifyContent="space-between"
+        gap={10}
+      >
+        <XStack width="100%" justifyContent="space-between" alignItems="center">
+          <View style={[styles.actionIconContainer, { backgroundColor: bgColor, marginBottom: 0 }]}>
+            {icon}
+          </View>
+          <TText fontSize={10} fontWeight="700" color={accentColor} style={{ fontFamily: MONO_FONT }}>
+            {code}
+          </TText>
+        </XStack>
+        <TText fontSize={11} fontWeight="800" letterSpacing={1} color={colors.foreground}>
+          {label}
+        </TText>
+      </Card>
     </TouchableOpacity>
   );
 
@@ -269,24 +291,32 @@ const AIAssistantPanel = ({ conversationId }) => {
       {/* Action Grid */}
       <View style={styles.grid}>
         <ActionCard 
-          icon={<MaterialIcons name="chat-bubble-outline" size={22} color="#818cf8" />} 
+          code="01"
+          accentColor="#818CF8"
+          icon={<MaterialIcons name="chat-bubble-outline" size={20} color="#818CF8" />} 
           label="TÓM TẮT" 
-          bgColor="rgba(99, 102, 241, 0.2)"
+          bgColor="rgba(129, 140, 248, 0.16)"
         />
         <ActionCard 
-          icon={<MaterialIcons name="bar-chart" size={22} color="#34d399" />} 
+          code="02"
+          accentColor="#3B82F6"
+          icon={<MaterialIcons name="bar-chart" size={20} color="#60A5FA" />} 
           label="THỐNG KÊ" 
-          bgColor="rgba(52, 211, 153, 0.2)"
+          bgColor="rgba(59, 130, 246, 0.16)"
         />
         <ActionCard 
-          icon={<MaterialIcons name="event" size={22} color="#fb923c" />} 
+          code="03"
+          accentColor="#FFBA00"
+          icon={<MaterialIcons name="event" size={20} color="#FFBA00" />} 
           label="LỊCH HẸN" 
-          bgColor="rgba(251, 146, 60, 0.2)"
+          bgColor="rgba(255, 186, 0, 0.16)"
         />
         <ActionCard 
-          icon={<MaterialIcons name="description" size={22} color="#f43f5e" />} 
+          code="04"
+          accentColor="#FB565B"
+          icon={<MaterialIcons name="description" size={20} color="#FB565B" />} 
           label="BIÊN BẢN" 
-          bgColor="rgba(244, 63, 94, 0.2)"
+          bgColor="rgba(251, 86, 91, 0.16)"
         />
       </View>
 
@@ -311,20 +341,27 @@ const AIAssistantPanel = ({ conversationId }) => {
 
       {/* Results Display */}
       {(loading || result) && (
-        <View style={[styles.resultContainer, { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.05)' : '#f5f3ff', borderColor: 'rgba(99, 102, 241, 0.1)' }]}>
-          <View style={styles.resultHeader}>
+        <Card
+          bordered
+          borderRadius={20}
+          padding={16}
+          marginTop={14}
+          backgroundColor={isDark ? 'rgba(99, 102, 241, 0.08)' : '#f5f3ff'}
+          borderColor="rgba(99, 102, 241, 0.2)"
+        >
+          <XStack alignItems="center" marginBottom={result ? 10 : 0} gap={8}>
             {loading ? (
               <>
-                <ActivityIndicator size="small" color="#818cf8" style={{ marginRight: 8 }} />
-                <Text style={styles.resultTitle}>AI ĐANG XỬ LÝ...</Text>
+                <Spinner size="small" color="#818cf8" />
+                <TText fontSize={11} fontWeight="900" letterSpacing={1.5} color="#818cf8">AI ĐANG XỬ LÝ...</TText>
               </>
             ) : (
               <>
-                <MaterialIcons name="check-circle-outline" size={16} color="#818cf8" style={{ marginRight: 8 }} />
-                <Text style={styles.resultTitle}>KẾT QUẢ TỪ AI</Text>
+                <MaterialIcons name="check-circle-outline" size={16} color="#818cf8" />
+                <TText fontSize={11} fontWeight="900" letterSpacing={1.5} color="#818cf8">KẾT QUẢ TỪ AI</TText>
               </>
             )}
-          </View>
+          </XStack>
 
           {result && (
             <ScrollView style={styles.resultContent} nestedScrollEnabled>
@@ -341,7 +378,7 @@ const AIAssistantPanel = ({ conversationId }) => {
               <MaterialIcons name="chevron-right" size={14} color="#818cf8" />
             </TouchableOpacity>
           )}
-        </View>
+        </Card>
       )}
 
       {/* Modals & Pickers */}
@@ -351,7 +388,7 @@ const AIAssistantPanel = ({ conversationId }) => {
         <TouchableWithoutFeedback onPress={() => setShowTimeRangeModal(false)}>
           <View style={styles.modalOverlay}>
             <TouchableWithoutFeedback>
-              <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+              <View style={[styles.modalContent, { backgroundColor: colors.card, maxWidth: modalMaxWidth }]}>
                 <Text style={[styles.modalTitle, { color: colors.foreground }]}>Chọn mốc thời gian</Text>
                 {timeRanges.map((range) => (
                   <TouchableOpacity

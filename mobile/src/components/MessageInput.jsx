@@ -11,7 +11,7 @@ import {
   Image,
   Alert,
   Modal,
-  Dimensions,
+  useWindowDimensions,
   LayoutAnimation,
   Keyboard,
   ScrollView,
@@ -26,36 +26,61 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { mediaApi } from '../api/chatApi';
 import CONFIG from '../config';
-import { Audio } from 'expo-av';
+import {
+  useAudioRecorder,
+  RecordingPresets,
+  AudioQuality,
+  IOSOutputFormat,
+  getRecordingPermissionsAsync,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from 'expo-audio';
 import PermissionModal from './common/PermissionModal';
+
+const VOICE_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  extension: '.m4a',
+  sampleRate: 44100,
+  numberOfChannels: Platform.OS === 'ios' ? 1 : 2,
+  bitRate: 128000,
+  android: {
+    outputFormat: 'mpeg4',
+    audioEncoder: 'aac',
+  },
+  ios: {
+    extension: '.m4a',
+    outputFormat: IOSOutputFormat.MPEG4AAC,
+    audioQuality: AudioQuality.HIGH,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: {
+    mimeType: 'audio/webm',
+    bitsPerSecond: 128000,
+  },
+};
 import { useTheme } from '../context/ThemeContext';
 import { useTranslation } from 'react-i18next';
-
-
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-const emojiCategories = [
-  { id: 'smileys', label: '😀', emojis: ['😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '🙃', '😉', '😊', '😇', '🥰', '😍', '🤩', '😘', '😗', '😚', '😙', '😋', '😛', '😜', '🤪', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤐', '🤨', '😐', '😑', '😶', '😏', '😒', '🙄', '😬', '🤥', '😌', '😔', '😪', '🤤', '😴', '😷', '🤒', '🤕', '🤢', '🤮', '🤧', '🥵', '🥶', '🥴', '😵', '🤯', '🤠', '🥳', '😎', '🤓', '🧐', '😕', '😟', '🙁', '☹️', '😮', '😯', '😲', '😳', '🥺', '😦', '😧', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣', '😞', '😓', '😩', '😫', '🥱', '😤', '😡', '😠', '🤬', '😈', '👿', '💀', '☠️', '💩', '🤡', '👹', '👺', '👻', '👽', '👾', '🤖'] },
-  { id: 'gestures', label: '👋', emojis: ['👋', '🤚', '🖐️', '✋', '🖖', '👌', '🤏', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '👆', '🖕', '👇', '☝️', '👍', '👎', '✊', '👊', '🤛', '🤜', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✍️', '💅', '🤳', '💪', '🦾', '🦵', '🦿', '🦶', '👂', '🦻', '👃', '🧠', '🦷', '🦴', '👀', '👁️', '👅', '👄'] },
-  { id: 'animals', label: '🐶', emojis: ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐽', '🐸', '🐵', '🙈', '🙉', '🙊', '🐒', '🐔', '🐧', '🐦', '🐤', '🐣', '🐥', '🦆', '🦢', '🦉', '🦩', '🦚', '🦜', '🐸', '🐊', '🐢', '🦎', '🐍', '🐲', '🐉', '🦕', '🦖', '🐳', '🐋', '🐬', '🐟', '🐠', '🐡', '🦈', '🐙', '🐚', '🦀', '🦞', '🦐', '🦑'] },
-  { id: 'food', label: '🍏', emojis: ['🍏', '🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🍆', '🥑', '🥦', '🥬', '🥒', '🌽', '🥕', '👝', '🍟', '🍔', '🍕', '🌭', '🥪', '🌮', '🌯', '🥗', '🥘', '🍲', '🍱', '🥣', '🍛', '🍜', '🍜', '🍝', '🍠', '🍤', '🍣', '🍦', '🍧', '🍨', '🍩', '🍪', '🎂', '🍰', '🧁', '🥧', '🍫', '🍬', '🍭', '🍮', '🍯', '🍼', '☕', '🍵', '🍶', '🍷', '🍸', '🍹', '🍺', '🍻', '🥂', '🥃'] },
-  { id: 'activities', label: '⚽', emojis: ['⚽', '🏀', '🏈', '⚾', '🥎', '🎾', '🏐', '🏉', '🥏', '🎱', '🪀', '🏓', '🏸', '🏒', '🏑', '🥍', '🏏', '🥅', '⛳', '🪁', '🏹', '🎣', '🤿', '🥊', '🥋', '⛸️', '🎿', '🛷', '🥌', '🎯', '🪀', '🎮', '🕹️', '🎰', '🎲', '🧩', '🧸', '♠️', '♥️', '♦️', '♣️', '♟️', '🃏', '🀄', '🎴', '🎭', '🎨', '🧵', '🧶'] },
-  { id: 'objects', label: '💡', emojis: ['⌚', '📱', '📲', '💻', '⌨️', '🖱️', '🖲️', '🕹️', '🗜️', '💽', '💾', '💿', '📀', '📼', '📷', '📸', '📹', '🎥', '📽️', '🎞️', '📞', '☎️', '📟', '📠', '📺', '📻', '🎙️', '🎚️', '🎛️', '🧭', '⏱️', '⏲️', '⏰', '🕰️', '⌛', '⏳', '📡', '🔋', '🔌', '💡', '🔦', '🕯️', '🪔', '🧯', '🛢️', '💸', '💵', '💴', '💶', '💷', '💰', '💳', '💎', '⚖️', '🧰', '🔧', '🔨', '⚒️', '🛠️', '⛏️', '🔩', '⚙️', '🧱', '⛓️', '🧲', '🔫', '💣', '🧨', '🪓', '🔪', '🗡️', '⚔️', '🛡️', '🚬', '⚰️', '⚱️', '🏺', '🔮', '📿', '🧿', '💈', '⚗️', '🔭', '🔬', '🕳️', '🩺', '💊', '💉', '🩸', '🧬', '🦠', '🧼', '🧽', '🪒', '🧺', '🧹', '🌡️', '🏷️', '🔖'] },
-  { id: 'symbols', label: '❤️', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '☮️', '✝️', '☪️', '🕉️', '☸️', '🔯', '🕎', '☯️', '☦️', '🛐', '⛎', '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓', '🆔', '⚛️', '🉑', '☢️', '☣️', '📴', '📳', '🈶', '🈚', '🈸', '🈺', '🈷️', '✴️', '🆚', '💮', '🉐', '㊙️', '㊗️', '🈴', '🈵', '🈹', '🈲', '🅰️', '🅱️', '🆎', '🆑', '🅾️', '🆘', '❌', '⭕', '🛑', '⛔', '📛', '🚫', '💯', '💢', '🤖', '🚷', '🚯', '🚳', '🚱', '🔞', '📵', '🚭', '❗', '❕', '❓', '❔', '‼️', '⁉️', '🔅', '🔆', '〽️', '⚠️', '🚸', '🔱', '⚜️', '🔰', '♻️', '✅', '🈯', '💹', '❇️', '✳️', '❎', '🌐', '💠', 'Ⓜ️', '🌀', '💤'] }
-];
-
-const stickerSets = [
-  { id: 'trending', label: '🔥' },
-  { id: 'cute', label: '🐱' },
-  { id: 'funny', label: '🤣' },
-  { id: 'love', label: '❤️' },
-  { id: 'cry', label: '😢' },
-  { id: 'angry', label: '😡' },
-  { id: 'pepe', label: '🐸' }
-];
+import {
+  EMOJI_CATEGORIES,
+  STICKER_SETS,
+  GIF_CATEGORIES,
+  filterEmojis,
+  fetchStickersData,
+  fetchGifsData,
+} from '../utils/mediaPickerData';
 
 const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingChange, conversationType, onOpenPoll, members = [] }, ref) => {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isWide = screenWidth >= 680;
+  const emojiCols = screenWidth >= 900 ? 12 : isWide ? 10 : 8;
+  const stickerCols = screenWidth >= 900 ? 7 : isWide ? 6 : 4;
+  const gifCols = screenWidth >= 900 ? 4 : isWide ? 3 : 2;
+  const emojiCellWidth = Math.floor((screenWidth - 16) / emojiCols);
+  const stickerCellSize = Math.floor((screenWidth - 24 - (stickerCols - 1) * 10) / stickerCols);
+  const gifCellWidth = Math.floor((screenWidth - 24 - (gifCols - 1) * 10) / gifCols);
+  const mentionListWidth = Math.min(screenWidth - 24, 480);
   const { t } = useTranslation();
   const { colors, isDark } = useTheme();
   const [message, setMessage] = useState('');
@@ -73,7 +98,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
 
 
   // Voice recording state
-  const [recording, setRecording] = useState(null);
+  const audioRecorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const recordingIntervalRef = useRef(null);
@@ -114,80 +139,61 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
     };
   }, []);
 
-  // Fetch Stickers from Tenor API
+  // Fetch Stickers (Giphy API with Noto Animated Emoji fallback)
   useEffect(() => {
     if (!showEmojis || activeTab !== 'sticker') return;
 
     let isMounted = true;
-    const fetchStickers = async () => {
+    const loadStickers = async () => {
       setStickersLoading(true);
       try {
-        let url = 'https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=20&searchfilter=sticker';
-        const query = emojiSearchTerm.trim() || activeCategory;
-        if (query && query !== 'trending') {
-          url = `https://g.tenor.com/v1/search?q=${encodeURIComponent(query)}&key=LIVDSRZULELA&limit=20&searchfilter=sticker`;
-        }
-        const res = await fetch(url);
-        const data = await res.json();
-        if (isMounted && data.results) {
-          const formatted = data.results.map(item => ({
-            id: item.id,
-            url: item.media[0]?.gif?.url || item.url,
-            previewUrl: item.media[0]?.tinygif?.url || item.media[0]?.gif?.url || item.url,
-            title: item.title || item.content_description || 'Sticker'
-          }));
-          setStickers(formatted);
-        }
+        const formatted = await fetchStickersData({
+          category: activeCategory,
+          searchTerm: emojiSearchTerm,
+          limit: 24,
+        });
+        if (isMounted) setStickers(formatted);
       } catch (err) {
-        console.error('Failed to fetch Tenor stickers on mobile:', err);
+        console.error('Failed to fetch stickers on mobile:', err);
       } finally {
         if (isMounted) setStickersLoading(false);
       }
     };
 
-    const timer = setTimeout(fetchStickers, emojiSearchTerm.trim() ? 500 : 0);
+    const timer = setTimeout(loadStickers, emojiSearchTerm.trim() ? 350 : 0);
     return () => {
       isMounted = false;
       clearTimeout(timer);
     };
   }, [showEmojis, activeTab, emojiSearchTerm, activeCategory]);
 
-  // Fetch GIFs from Tenor API
+  // Fetch GIFs (Giphy API with curated GIF fallback)
   useEffect(() => {
     if (!showEmojis || activeTab !== 'gif') return;
 
     let isMounted = true;
-    const fetchGifs = async () => {
+    const loadGifs = async () => {
       setGifsLoading(true);
       try {
-        let url = 'https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=20';
-        if (emojiSearchTerm.trim()) {
-          url = `https://g.tenor.com/v1/search?q=${encodeURIComponent(emojiSearchTerm.trim())}&key=LIVDSRZULELA&limit=20`;
-        }
-        const res = await fetch(url);
-        const data = await res.json();
-        if (isMounted && data.results) {
-          const formatted = data.results.map(item => ({
-            id: item.id,
-            url: item.media[0]?.gif?.url || item.url,
-            previewUrl: item.media[0]?.tinygif?.url || item.media[0]?.gif?.url || item.url,
-            title: item.title || item.content_description || 'GIF'
-          }));
-          setGifs(formatted);
-        }
+        const formatted = await fetchGifsData({
+          category: activeCategory,
+          searchTerm: emojiSearchTerm,
+          limit: 24,
+        });
+        if (isMounted) setGifs(formatted);
       } catch (err) {
-        console.error('Failed to fetch Tenor GIFs on mobile:', err);
+        console.error('Failed to fetch GIFs on mobile:', err);
       } finally {
         if (isMounted) setGifsLoading(false);
       }
     };
 
-    const timer = setTimeout(fetchGifs, emojiSearchTerm.trim() ? 500 : 0);
+    const timer = setTimeout(loadGifs, emojiSearchTerm.trim() ? 350 : 0);
     return () => {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [showEmojis, activeTab, emojiSearchTerm]);
+  }, [showEmojis, activeTab, emojiSearchTerm, activeCategory]);
 
   const handleToggleEmojis = () => {
     if (!showEmojis) {
@@ -214,7 +220,8 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
   };
 
   const renderEmojiPanel = () => {
-    const panelHeight = isEmojiExpanded ? 500 : 310;
+    const maxPanelHeight = Math.max(200, Math.round(screenHeight * 0.55));
+    const panelHeight = Math.min(isEmojiExpanded ? 500 : 310, maxPanelHeight);
     return (
       <View style={[styles.emojiPanelContainer, { height: panelHeight, backgroundColor: isDark ? colors.surface200 : colors.background, borderTopColor: colors.border }]}>
         {/* Expand Handle */}
@@ -254,6 +261,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
             style={[styles.emojiTabButton, activeTab === 'gif' && { borderBottomColor: colors.primary }]}
             onPress={() => {
               setActiveTab('gif');
+              setActiveCategory('trending');
               setEmojiSearchTerm('');
             }}
           >
@@ -286,21 +294,28 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
 
         {/* Panel Content Scroll Area */}
         <View style={styles.emojiPanelContent}>
-          {activeTab === 'emoji' && (
-            <ScrollView contentContainerStyle={styles.emojiGrid}>
-              {((emojiCategories.find(c => c.id === activeCategory) || emojiCategories[0]).emojis)
-                .filter(e => emojiSearchTerm === '' || e.includes(emojiSearchTerm))
-                .map((emoji, i) => (
+          {activeTab === 'emoji' && (() => {
+            const filteredEmojis = filterEmojis(activeCategory, emojiSearchTerm);
+            return filteredEmojis.length === 0 ? (
+              <View style={styles.panelLoadingContainer}>
+                <Text style={{ color: colors.textSubtle, fontSize: 13 }}>
+                  Không tìm thấy biểu tượng nào
+                </Text>
+              </View>
+            ) : (
+              <ScrollView contentContainerStyle={styles.emojiGrid}>
+                {filteredEmojis.map((emoji, i) => (
                   <TouchableOpacity
                     key={`${emoji}-${i}`}
                     onPress={() => handleEmojiPress(emoji)}
-                    style={styles.emojiCell}
+                    style={[styles.emojiCell, { width: emojiCellWidth }]}
                   >
                     <Text style={styles.emojiText}>{emoji}</Text>
                   </TouchableOpacity>
                 ))}
-            </ScrollView>
-          )}
+              </ScrollView>
+            );
+          })()}
 
           {activeTab === 'sticker' && (
             stickersLoading && stickers.length === 0 ? (
@@ -319,7 +334,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
                   <TouchableOpacity
                     key={sticker.id}
                     onPress={() => handleSendSticker(sticker.url)}
-                    style={styles.stickerCell}
+                    style={[styles.stickerCell, { width: stickerCellSize, height: stickerCellSize }]}
                   >
                     <Image source={{ uri: sticker.previewUrl }} style={styles.stickerImage} />
                   </TouchableOpacity>
@@ -345,7 +360,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
                   <TouchableOpacity
                     key={gif.id}
                     onPress={() => handleSendGif(gif.url)}
-                    style={styles.gifCell}
+                    style={[styles.gifCell, { width: gifCellWidth }]}
                   >
                     <Image source={{ uri: gif.previewUrl }} style={styles.gifImage} />
                   </TouchableOpacity>
@@ -356,30 +371,19 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
         </View>
 
         {/* Category Sub-Bar */}
-        {(activeTab === 'emoji' || activeTab === 'sticker') && (
-          <View style={[styles.categorySubBar, { borderTopColor: colors.border, backgroundColor: colors.input }]}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categorySubBarScroll}>
-              {activeTab === 'emoji' && emojiCategories.map((category) => (
-                <TouchableOpacity
-                  key={category.id}
-                  style={[styles.categorySubButton, activeCategory === category.id && { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.3)' : 'rgba(99, 102, 241, 0.1)' }]}
-                  onPress={() => setActiveCategory(category.id)}
-                >
-                  <Text style={styles.categorySubLabel}>{category.label}</Text>
-                </TouchableOpacity>
-              ))}
-              {activeTab === 'sticker' && stickerSets.map((set) => (
-                <TouchableOpacity
-                  key={set.id}
-                  style={[styles.categorySubButton, activeCategory === set.id && { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.3)' : 'rgba(99, 102, 241, 0.1)' }]}
-                  onPress={() => setActiveCategory(set.id)}
-                >
-                  <Text style={styles.categorySubLabel}>{set.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        )}
+        <View style={[styles.categorySubBar, { borderTopColor: colors.border, backgroundColor: colors.input }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categorySubBarScroll}>
+            {(activeTab === 'emoji' ? EMOJI_CATEGORIES : activeTab === 'sticker' ? STICKER_SETS : GIF_CATEGORIES).map((category) => (
+              <TouchableOpacity
+                key={category.id}
+                style={[styles.categorySubButton, activeCategory === category.id && { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.3)' : 'rgba(99, 102, 241, 0.1)' }]}
+                onPress={() => setActiveCategory(category.id)}
+              >
+                <Text style={styles.categorySubLabel}>{category.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
       </View>
     );
   };
@@ -407,44 +411,20 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
 
   const startRecording = async () => {
     try {
-      const granted = await requestPermission('mic', () => Audio.requestPermissionsAsync());
+      const granted = await requestPermission('mic', () => requestRecordingPermissionsAsync());
       if (!granted) return;
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+        shouldPlayInBackground: true,
+        interruptionMode: 'duckOthers',
+        shouldRouteThroughEarpiece: false,
       });
 
-      // Explicit options for m4a (AAC)
-      const recordingOptions = {
-        android: {
-          extension: '.m4a',
-          outputFormat: Audio.AndroidOutputFormat.MPEG_4,
-          audioEncoder: Audio.AndroidAudioEncoder.AAC,
-          sampleRate: 44100,
-          numberOfChannels: 2,
-          bitRate: 128000,
-        },
-        ios: {
-          extension: '.m4a',
-          outputFormat: Audio.IOSOutputFormat.MPEG4AAC,
-          audioQuality: Audio.IOSAudioQuality.HIGH,
-          sampleRate: 44100,
-          numberOfChannels: 1,
-          bitRate: 128000,
-        },
-        web: {
-          mimeType: 'audio/webm',
-          bitsPerSecond: 128000,
-        },
-      };
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
 
-      const { recording } = await Audio.Recording.createAsync(recordingOptions);
-
-      setRecording(recording);
       setIsRecording(true);
       setRecordingDuration(0);
 
@@ -457,14 +437,18 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
   };
 
   const stopRecording = async () => {
-    if (!recording) return;
+    if (!isRecording) return;
 
     try {
       if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current);
       setIsRecording(false);
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
-      setRecording(null);
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri || audioRecorder.getStatus()?.url;
+
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
 
       // Upload and send
       if (uri) {
@@ -496,12 +480,15 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
   };
 
   const cancelRecording = async () => {
-    if (!recording) return;
+    if (!isRecording) return;
     if (recordingIntervalRef.current) clearInterval(recordingIntervalRef.current);
     try {
       setIsRecording(false);
-      await recording.stopAndUnloadAsync();
-      setRecording(null);
+      await audioRecorder.stop();
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
     } catch (err) {
       console.error('Failed to cancel recording', err);
     }
@@ -622,7 +609,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
     let checkFunc;
     if (type === 'camera') checkFunc = () => ImagePicker.getCameraPermissionsAsync();
     else if (type === 'gallery') checkFunc = () => ImagePicker.getMediaLibraryPermissionsAsync();
-    else if (type === 'mic') checkFunc = () => Audio.getPermissionsAsync();
+    else if (type === 'mic') checkFunc = () => getRecordingPermissionsAsync();
 
     console.log(`[Permission] Requesting ${type}...`);
     if (checkFunc) {
@@ -1076,7 +1063,7 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
 
             <View style={{ flex: 1, position: 'relative' }}>
               {showMentions && (
-                <View style={[styles.mentionList, { backgroundColor: colors.surface100, borderColor: colors.border, left: isExpanded ? -10 : -110 }]}>
+                <View style={[styles.mentionList, { width: mentionListWidth, backgroundColor: colors.surface100, borderColor: colors.border, left: isExpanded ? -10 : -110 }]}>
 
                   <View style={[styles.mentionHeader, { borderBottomColor: colors.border }]}>
                     <Text style={[styles.mentionHeaderText, { color: colors.textMuted }]}>{t('chat.mention_members_header')}</Text>
@@ -1128,6 +1115,8 @@ const MessageInput = forwardRef(({ onSendMessage, isLoading = false, onTypingCha
                 alignItems: 'center',
                 backgroundColor: colors.input,
                 borderRadius: 22,
+                borderWidth: 1,
+                borderColor: isExpanded ? colors.primary : colors.border,
                 paddingRight: 4
               }}>
                 <TextInput
@@ -1461,7 +1450,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: '100%',
     left: -40,
-    width: SCREEN_WIDTH - 24,
     maxHeight: 300,
     borderWidth: 1,
     borderRadius: 16,
@@ -1582,7 +1570,6 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   emojiCell: {
-    width: SCREEN_WIDTH / 8 - 2,
     height: 42,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1599,8 +1586,6 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   stickerCell: {
-    width: (SCREEN_WIDTH - 24 - 30) / 4,
-    height: (SCREEN_WIDTH - 24 - 30) / 4,
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: 'rgba(255,255,255,0.05)',
@@ -1621,7 +1606,6 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   gifCell: {
-    width: (SCREEN_WIDTH - 24 - 10) / 2,
     height: 100,
     borderRadius: 12,
     overflow: 'hidden',

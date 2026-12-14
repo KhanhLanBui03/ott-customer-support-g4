@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -6,11 +6,11 @@ import {
   TouchableOpacity,
   StyleSheet,
   Image,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   DeviceEventEmitter,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchNotifications, markAsRead, removeNotification } from '../../src/store/notificationSlice';
@@ -19,7 +19,8 @@ import { friendApi } from '../../src/api/friendApi';
 import { conversationApi } from '../../src/api/chatApi';
 import { Alert } from 'react-native';
 import { useTheme } from '../../src/context/ThemeContext';
-import { useRouter } from 'expo-router';
+import { useResponsive } from '../../src/hooks/useResponsive';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { notificationApi } from '../../src/api/userApi';
 import CONFIG from '../../src/config';
 import { useTranslation } from 'react-i18next';
@@ -46,6 +47,7 @@ const formatFullDate = (date) => {
 const NotificationsScreen = () => {
   const { t } = useTranslation();
   const { colors, isDark } = useTheme();
+  const { isWideLayout, contentMaxWidth } = useResponsive();
   const dispatch = useDispatch();
 
   const currentUser = useSelector((state) => state.auth.user);
@@ -56,10 +58,14 @@ const NotificationsScreen = () => {
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
 
-  useEffect(() => {
-    const myId = currentUser?.userId || currentUser?.id;
-    dispatch(fetchNotifications(myId));
-  }, [dispatch, currentUser]);
+  useFocusEffect(
+    useCallback(() => {
+      const myId = currentUser?.userId || currentUser?.id;
+      if (myId) {
+        dispatch(fetchNotifications(myId));
+      }
+    }, [dispatch, currentUser])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -72,9 +78,13 @@ const NotificationsScreen = () => {
     if (!(item.isRead || item.read)) {
       dispatch(markAsRead(item.id || item.notificationId));
     }
-    if (item.type === 'FRIEND_ACCEPT' || item.type === 'FRIEND_ACCEPTED') {
+    if ((item.type === 'FRIEND_ACCEPT' || item.type === 'FRIEND_ACCEPTED') && item.senderId) {
+      const myId = currentUser?.userId || currentUser?.id;
+      const singleConvId = myId
+        ? `SINGLE#${[String(myId), String(item.senderId)].sort().join('#')}`
+        : `SINGLE#${item.senderId}`;
       router.push({
-        pathname: `/chat/SINGLE#${item.senderId}`,
+        pathname: `/chat/${encodeURIComponent(singleConvId)}`,
         params: {
           name: item.fullName || item.message || 'Bạn bè',
           avatar: item.avatarUrl || '',
@@ -388,15 +398,16 @@ const NotificationsScreen = () => {
 
   const getIconColor = (type) => {
     switch (type) {
-      case 'MESSAGE': return '#667eea';
-      case 'FRIEND_REQUEST': return '#10b981';
-      case 'SYSTEM': return '#f59e0b';
-      default: return '#64748b';
+      case 'MESSAGE': return '#3B82F6';
+      case 'FRIEND_REQUEST': return '#10B981';
+      case 'SYSTEM': return '#818CF8';
+      default: return '#64748B';
     }
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[{ flex: 1, width: '100%' }, isWideLayout && { maxWidth: Math.min(contentMaxWidth, 820), alignSelf: 'center' }]}>
       <View style={[styles.header, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
         {isSelectionMode ? (
           <>
@@ -413,7 +424,7 @@ const NotificationsScreen = () => {
               disabled={selectedIds.length === 0} 
               style={{ padding: 5, opacity: selectedIds.length === 0 ? 0.4 : 1 }}
             >
-              <MaterialIcons name="delete" size={24} color="#ef4444" />
+              <MaterialIcons name="delete" size={24} color={colors.error} />
             </TouchableOpacity>
           </>
         ) : (
@@ -439,16 +450,17 @@ const NotificationsScreen = () => {
           keyExtractor={(item) => (item.id || item.notificationId || Math.random().toString())}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#667eea" />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <MaterialIcons name="notifications-none" size={64} color="#cbd5e1" />
-              <Text style={styles.emptyText}>{t('notifications.no_notifications')}</Text>
+              <MaterialIcons name="notifications-none" size={64} color={colors.textSubtle} />
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>{t('notifications.no_notifications')}</Text>
             </View>
           }
         />
       )}
+      </View>
     </SafeAreaView>
   );
 };

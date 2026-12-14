@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+/android
+*.apk
+*.aab
+*.log
+check_*.js
+compare_keys.js
+search_use_agora.js
